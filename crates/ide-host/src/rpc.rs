@@ -274,7 +274,11 @@ impl Dispatcher {
     pub fn standard() -> Self {
         let mut d = Self::default();
         ops::register_domains(&mut d);
-        d.add("workspace_create", TrustClass::Always, |c| async move {
+        d.add("project_trust_add_location", TrustClass::Always, |c| async move {
+            c.host.trust.add_location(&c.arg::<PathBuf>("path")?)?;
+            c.host.refresh_project_trust().await
+        })
+        .add("workspace_create", TrustClass::Always, |c| async move {
             let path: PathBuf = c.arg("path")?;
             let name: String = c.arg("name")?;
             let projects: Vec<PathBuf> = c.arg("projects")?;
