@@ -22,7 +22,7 @@ use ide_jsonrpc::{Handler, Peer, codes};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -316,6 +316,15 @@ impl Dispatcher {
                     .and_then(|result| result);
             c.host.end_request(request);
             result
+        })
+        .add("settings_export", TrustClass::Always, |c| async move { export_settings(&c).await })
+        .add("settings_import", TrustClass::Always, |c| async move { import_settings(&c).await })
+        .add("settings_list_jetbrains_ides", TrustClass::Always, |c| async move {
+            c.host.blocking(|| Ok(crate::plugins::intellij::installed_ide_settings())).await
+        })
+        .add("settings_read_jetbrains", TrustClass::Always, |c| async move {
+            let path: PathBuf = c.arg("path")?;
+            c.host.blocking(move || ide_workspace::settings::read_jetbrains_settings(&path)).await
         });
         d
     }
@@ -336,6 +345,50 @@ impl Dispatcher {
         let call = Call { host, window, args, channel_sink };
         handler(call).await
     }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsImportResult {
+    settings: ide_core::settings::Settings,
+    storage: BTreeMap<String, String>,
+}
+
+async fn export_settings(c: &Call) -> IdeResult<()> {
+    let path: PathBuf = c.arg("path")?;
+    let storage: BTreeMap<String, String> = c.arg("storage")?;
+    let host = c.host.clone();
+    c.host
+        .blocking(move || {
+            ops::agent::move_user_mcp_values(&host);
+            host.global_settings.export_bundle(&path, storage)
+        })
+        .await
+}
+
+async fn import_settings(c: &Call) -> IdeResult<SettingsImportResult> {
+    let path: PathBuf = c.arg("path")?;
+    let host = c.host.clone();
+    let window = c.window.clone();
+    c.host
+        .blocking(move || {
+            let (_, storage) = host.global_settings.import_bundle(&path)?;
+            ops::agent::move_user_mcp_values(&host);
+            for project in host.projects() {
+                let effective = project.settings.reload();
+                project
+                    .documents
+                    .set_file_defaults(ide_workspace::FileDefaults::from_settings(&effective, Some(&project.root)));
+                let lsp = project.lsp.clone();
+                host.runtime.spawn(async move { lsp.reconfigure().await });
+            }
+            host.mcp.apply(&host);
+            host.apply_proxy();
+            host.apply_git_executable();
+            host.window_sink(&window).emit(IdeEvent::SettingsChanged { key: String::new() });
+            Ok(SettingsImportResult { settings: ops::project::settings_get(&host, &window), storage })
+        })
+        .await
 }
 
 /// Serves `host` over `reader` / `writer` until the client disconnects.
