@@ -4365,6 +4365,7 @@ name = "ide-docker"
 version = "0.1.55"
 dependencies = [
  "ide-core",
+ "ide-ssh",
  "serde",
  "serde_json",
  "specta",

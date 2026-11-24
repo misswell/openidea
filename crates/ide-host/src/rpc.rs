@@ -17,13 +17,14 @@
 use crate::Host;
 use crate::catalogue::TrustClass;
 use crate::ops::{self, Emit};
-use ide_core::{IdeError, IdeEvent, IdeResult};
+use ide_core::{IdeError, IdeEvent, IdeResult, RequestId};
 use ide_jsonrpc::{Handler, Peer, codes};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 
