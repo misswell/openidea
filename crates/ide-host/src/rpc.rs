@@ -325,6 +325,60 @@ impl Dispatcher {
         .add("settings_read_jetbrains", TrustClass::Always, |c| async move {
             let path: PathBuf = c.arg("path")?;
             c.host.blocking(move || ide_workspace::settings::read_jetbrains_settings(&path)).await
+        })
+        .add("fs_create_dir_exclusive", TrustClass::Always, |c| async move {
+            ops::fs::create_dir_exclusive(&c.host, c.arg("path")?).await
+        })
+        .add("fs_append_file_bytes", TrustClass::Always, |c| async move {
+            ops::fs::append_file_bytes(&c.host, c.arg("path")?, c.arg("data")?, c.arg("request")?).await
+        })
+        .add("fs_create_symlink", TrustClass::Always, |c| async move {
+            ops::fs::create_symlink(&c.host, c.arg("path")?, c.arg("target")?).await
+        })
+        .add("fs_set_permissions", TrustClass::Always, |c| async move {
+            ops::fs::set_permissions(&c.host, c.arg("path")?, c.arg("mode")?).await
+        })
+        .add(
+            "fs_remove_file",
+            TrustClass::Always,
+            |c| async move { ops::fs::remove_file(&c.host, c.arg("path")?).await },
+        )
+        .add(
+            "fs_remove_tree",
+            TrustClass::Always,
+            |c| async move { ops::fs::remove_tree(&c.host, c.arg("path")?).await },
+        )
+        .add("plugin_workspace_read_text", TrustClass::Always, |c| async move {
+            ops::fs::plugin_workspace_read_text(&c.host, c.arg("root")?, c.arg("path")?, c.arg("request")?).await
+        })
+        .add("plugin_workspace_stat", TrustClass::Always, |c| async move {
+            ops::fs::plugin_workspace_stat(&c.host, c.arg("root")?, c.arg("path")?, c.arg("request")?).await
+        })
+        .add("plugin_workspace_write_text", TrustClass::Always, |c| async move {
+            ops::fs::plugin_workspace_write_text(
+                &c.host,
+                c.arg("root")?,
+                c.arg("path")?,
+                c.arg("text")?,
+                c.arg("request")?,
+            )
+            .await
+        })
+        .add("plugin_workspace_find_files", TrustClass::Always, |c| async move {
+            ops::fs::plugin_workspace_find_files(
+                &c.host,
+                &c.window,
+                c.arg("root")?,
+                c.arg("glob")?,
+                c.arg("limit")?,
+                c.arg("request")?,
+            )
+            .await
+        })
+        .add("ssh_open_terminal", TrustClass::Always, |c| async move {
+            let on_output = c.channel("onOutput")?;
+            let id: String = c.arg("id")?;
+            ops::term::spawn_ssh(&c.host, &c.window, &id, c.arg("cols")?, c.arg("rows")?, on_output).await
         });
         d
     }
@@ -645,6 +699,50 @@ mod tests {
         ] {
             assert!(client_accepts(&event, false), "{event:?}");
             assert!(client_accepts(&event, true), "{event:?}");
+        }
+    }
+
+    #[test]
+    fn desktop_parity_commands_are_available_over_stdio() {
+        let dispatcher = Dispatcher::standard();
+        let always = [
+            "android_devices",
+            "fs_append_file_bytes",
+            "fs_create_dir_exclusive",
+            "fs_create_symlink",
+            "fs_remove_file",
+            "fs_remove_tree",
+            "fs_set_permissions",
+            "languages",
+            "plugin_grant",
+            "plugin_install_dir",
+            "plugin_installed_intellij_themes",
+            "plugin_workspace_find_files",
+            "plugin_workspace_read_text",
+            "plugin_workspace_stat",
+            "plugin_workspace_write_text",
+            "plugin_list",
+            "plugin_preview_install",
+            "plugin_read_intellij_theme",
+            "plugin_set_enabled",
+            "plugin_stage_package",
+            "plugin_uninstall",
+            "project_trust_add_location",
+            "settings_export",
+            "settings_import",
+            "settings_list_jetbrains_ides",
+            "settings_read_jetbrains",
+            "ssh_open_terminal",
+            "workspace_attach",
+            "workspace_create",
+            "workspace_discover_projects",
+            "workspace_update",
+        ];
+        for command in always {
+            assert_eq!(dispatcher.trust(command), Some(TrustClass::Always), "{command}");
+        }
+        for command in ["android_logcat", "profiler_collect", "profiler_gc_before_stop", "profiler_prepare"] {
+            assert_eq!(dispatcher.trust(command), Some(TrustClass::OutsideRestricted), "{command}");
         }
     }
 }

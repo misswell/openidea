@@ -1,28 +1,37 @@
 //! Launch plans and profiles collected by Run with Profiler.
 use crate::Host;
 use crate::ops::coverage::KEEP_RUNS;
-use crate::rpc::Dispatcher;
+use ide_command::command;
 use ide_core::{IdeResult, RunId};
 use ide_profiler::{Profile, ProfileMode, ProfilePrepared, ProfileSpec};
 use ide_run::{RunConfig, RunInfo};
 
-pub async fn prepare(host: &Host, window: &str, config: RunConfig, mode: ProfileMode) -> IdeResult<ProfilePrepared> {
+#[command(trust = outside_restricted)]
+pub async fn profiler_prepare(
+    host: &Host,
+    window: &str,
+    config: RunConfig,
+    mode: ProfileMode,
+) -> IdeResult<ProfilePrepared> {
     host.require_trust(window)?;
     let project = host.project(window)?;
     let (root, cache) = (project.root.clone(), project.cache_dir.join("profiles"));
+    let python_profiler = project.settings.effective().languages.python.profiler;
     host.blocking(move || {
         let out = ide_run::wrap::new_output_dir(&cache, KEEP_RUNS)?;
-        Ok(ide_profiler::prepare(&root, &config, &out, mode))
+        Ok(ide_profiler::prepare(&root, &config, &out, mode, &python_profiler))
     })
     .await
 }
 
-pub async fn collect(host: &Host, window: &str, spec: ProfileSpec) -> IdeResult<Profile> {
+#[command(trust = outside_restricted)]
+pub async fn profiler_collect(host: &Host, window: &str, spec: ProfileSpec) -> IdeResult<Profile> {
     host.require_trust(window)?;
     host.blocking(move || ide_profiler::collect(&spec)).await
 }
 
-pub async fn gc_before_stop(host: &Host, window: &str, run: RunId) -> IdeResult<u32> {
+#[command(trust = outside_restricted)]
+pub async fn profiler_gc_before_stop(host: &Host, window: &str, run: RunId) -> IdeResult<u32> {
     host.require_trust(window)?;
     let remote = host.remote.runs.contains(run);
     let Some(pid) = local_pid(remote, &host.processes.list(), run) else {
@@ -53,11 +62,7 @@ async fn gc_process_tree(_pid: u32) -> IdeResult<u32> {
     Ok(0)
 }
 
-pub(crate) fn register(d: &mut Dispatcher) {
-    d.add("profiler_prepare", |c| async move { prepare(&c.host, &c.window, c.arg("config")?, c.arg("mode")?).await });
-    d.add("profiler_collect", |c| async move { collect(&c.host, &c.window, c.arg("spec")?).await });
-    d.add("profiler_gc_before_stop", |c| async move { gc_before_stop(&c.host, &c.window, c.arg("run")?).await });
-}
+ide_command::domain!(profiler: profiler_collect, profiler_gc_before_stop, profiler_prepare);
 
 #[cfg(test)]
 mod tests {

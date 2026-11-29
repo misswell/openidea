@@ -46,7 +46,7 @@ fn tools(host: &Host, window: &str) -> IdeResult<Tools> {
 }
 
 /// The language definitions plus the servers defined in the window's settings.
-fn languages(host: &Host, window: &str) -> Vec<ide_language::LanguageConfig> {
+fn language_configs(host: &Host, window: &str) -> Vec<ide_language::LanguageConfig> {
     let settings = match host.project(window) {
         Ok(project) => project.settings.effective(),
         Err(_) => host.global_settings.effective(),
@@ -54,6 +54,12 @@ fn languages(host: &Host, window: &str) -> Vec<ide_language::LanguageConfig> {
     let mut langs = host.languages.all();
     ide_sdk::apply::with_custom_servers(&mut langs, &settings);
     langs
+}
+
+/// Language names, ids, suffixes and filenames for Settings pickers and remote clients.
+#[command(trust = always)]
+pub fn languages(host: &Host, window: &str) -> Vec<ide_language::LanguageInfo> {
+    language_configs(host, window).iter().map(ide_language::LanguageInfo::from).collect()
 }
 
 fn reconfigure_servers(host: &Host) {
@@ -67,7 +73,7 @@ fn reconfigure_servers(host: &Host) {
 #[command(trust = outside_restricted)]
 pub async fn tools_list(host: &Host, window: &str) -> IdeResult<Vec<ToolInfo>> {
     let tools = tools(host, window)?;
-    let langs = languages(host, window);
+    let langs = language_configs(host, window);
     blocking_value(move || tools.list(&langs)).await
 }
 
@@ -82,7 +88,7 @@ pub async fn tools_install(
     on_event: Channel<InstallEvent>,
 ) -> IdeResult<ToolInfo> {
     let tools = tools(host, window)?;
-    let langs = languages(host, window);
+    let langs = language_configs(host, window);
     let cancel = host.begin_request(request);
     let result = blocking(move || {
         tools.install(&name, &langs, &cancel, &|e| {
@@ -113,7 +119,7 @@ pub async fn tools_updates(host: &Host, window: &str, request: RequestId) -> Ide
 #[command(trust = outside_restricted)]
 pub async fn tools_uninstall(host: &Host, window: &str, name: String) -> IdeResult<ToolInfo> {
     let tools = tools(host, window)?;
-    let langs = languages(host, window);
+    let langs = language_configs(host, window);
     let info = blocking(move || tools.uninstall(&name, &langs)).await?;
     reconfigure_servers(host);
     Ok(info)
@@ -186,7 +192,7 @@ pub async fn jdtls_required_java(host: &Host, window: &str) -> IdeResult<Option<
         Err(_) => host.global_settings.effective(),
     };
     let Some(mut cfg) =
-        languages(host, window).into_iter().flat_map(|l| l.language_servers).find(|s| s.name == "jdtls")
+        language_configs(host, window).into_iter().flat_map(|l| l.language_servers).find(|s| s.name == "jdtls")
     else {
         return Ok(None);
     };
@@ -202,6 +208,7 @@ ide_command::domain!(
     jdk_download_releases,
     jdk_download_vendors,
     jdtls_required_java,
+    languages,
     tools_install,
     tools_list,
     tools_uninstall,

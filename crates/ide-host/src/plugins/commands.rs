@@ -346,6 +346,94 @@ pub async fn plugin_debug_attach_target(
     blocking(move || plugins.debug_attach_target(&host, &client, &config, run)).await
 }
 
+/// Every installed, linked and project plugin for the window.
+#[command(trust = always)]
+pub async fn plugin_list(
+    host: &Host,
+    plugins: &Arc<PluginHost>,
+    window: &str,
+) -> IdeResult<crate::plugins::PluginsSnapshot> {
+    let plugins = plugins.clone();
+    let root = host.project(window).ok().map(|project| project.root.clone());
+    blocking(move || {
+        plugins.sync_links();
+        if let Some(root) = root.as_deref() {
+            plugins.sync_project(root);
+        }
+        Ok(plugins.list(root.as_deref()))
+    })
+    .await
+}
+
+/// Reads an IntelliJ theme plugin from a jar, zip, folder or loose theme.json.
+#[command(trust = always)]
+pub async fn plugin_read_intellij_theme(path: PathBuf) -> IdeResult<crate::plugins::intellij::IntellijThemeSource> {
+    blocking(move || crate::plugins::intellij::read_source(&path)).await
+}
+
+/// Theme plugins found in locally installed JetBrains IDEs.
+#[command(trust = always)]
+pub async fn plugin_installed_intellij_themes() -> IdeResult<Vec<crate::plugins::intellij::InstalledIntellijTheme>> {
+    blocking(|| Ok(crate::plugins::intellij::installed_themes())).await
+}
+
+/// Stages a generated plugin package for preview and install.
+#[command(trust = always)]
+pub async fn plugin_stage_package(
+    plugins: &Arc<PluginHost>,
+    name: String,
+    files: Vec<crate::plugins::PackageFile>,
+) -> IdeResult<PathBuf> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.stage_package(&name, &files)).await
+}
+
+/// Validates a package without changing the installed plugin set.
+#[command(trust = always)]
+pub async fn plugin_preview_install(
+    plugins: &Arc<PluginHost>,
+    path: PathBuf,
+) -> IdeResult<crate::plugins::InstallPreview> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.preview_install(&path)).await
+}
+
+/// Installs a package after the user granted its capabilities.
+#[command(trust = always)]
+pub async fn plugin_install_dir(
+    plugins: &Arc<PluginHost>,
+    path: PathBuf,
+    consent: crate::plugins::Consent,
+) -> IdeResult<PluginInfo> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.install_from_dir(&path, &consent)).await
+}
+
+/// Adds capabilities the user granted after an install.
+#[command(trust = always)]
+pub async fn plugin_grant(
+    plugins: &Arc<PluginHost>,
+    id: String,
+    consent: crate::plugins::Consent,
+) -> IdeResult<PluginInfo> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.grant(&id, &consent)).await
+}
+
+/// Enables or disables an installed plugin without uninstalling it.
+#[command(trust = always)]
+pub async fn plugin_set_enabled(plugins: &Arc<PluginHost>, id: String, enabled: bool) -> IdeResult<()> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.set_enabled(&id, enabled)).await
+}
+
+/// Removes an installed plugin.
+#[command(trust = always)]
+pub async fn plugin_uninstall(plugins: &Arc<PluginHost>, id: String) -> IdeResult<()> {
+    let plugins = plugins.clone();
+    blocking(move || plugins.uninstall(&id)).await
+}
+
 ide_command::domain!(
     plugins_commands:
     plugin_answer_clipboard,
@@ -361,18 +449,27 @@ ide_command::domain!(
     plugin_decoration_sets,
     plugin_event_kinds,
     plugin_finish_operation,
+    plugin_grant,
+    plugin_install_dir,
+    plugin_installed_intellij_themes,
+    plugin_list,
     plugin_parse_test_results,
     plugin_post_events,
     plugin_prepare_debug_run,
     plugin_program,
+    plugin_preview_install,
+    plugin_read_intellij_theme,
     plugin_run_anything_run,
     plugin_run_anything_suggest,
     plugin_run_command,
     plugin_run_configuration_complete,
     plugin_select_tests,
     plugin_set_active_file,
+    plugin_set_enabled,
     plugin_set_ui_locale,
+    plugin_stage_package,
     plugin_status_items,
     plugin_terminal_session_close,
     plugin_terminal_session_spawn,
+    plugin_uninstall,
 );
